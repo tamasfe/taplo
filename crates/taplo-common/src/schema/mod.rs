@@ -194,11 +194,11 @@ impl<E: Environment> Schemas<E> {
             return Ok(s);
         }
 
-        let schema = if let Some(builtin) = builtin_schema(schema_url) {
-            builtin
+        let (schema, etag) = if let Some(builtin) = builtin_schema(schema_url) {
+            (builtin, None)
         } else {
             match self.fetch_external(schema_url).await {
-                Ok(s) => Arc::new(s),
+                Ok((s, etag)) => (Arc::new(s), etag),
                 Err(error) => {
                     tracing::warn!(%error, "failed to fetch schema");
                     if let Ok(s) = self.cache.load(schema_url, true).await {
@@ -210,7 +210,11 @@ impl<E: Environment> Schemas<E> {
             }
         };
 
-        if let Err(error) = self.cache.store(schema_url.clone(), schema.clone()).await {
+        if let Err(error) = self
+            .cache
+            .store_with_etag(schema_url.clone(), schema.clone(), etag)
+            .await
+        {
             tracing::debug!(%error, "failed to cache schema");
         }
 
@@ -268,27 +272,27 @@ impl<E: Environment> Schemas<E> {
             .map_err(|err| anyhow!("invalid schema: {err}"))
     }
 
-    async fn fetch_external(&self, schema_url: &Url) -> Result<Value, anyhow::Error> {
+    async fn fetch_external(
+        &self,
+        schema_url: &Url,
+    ) -> Result<(Value, Option<String>), anyhow::Error> {
         let _permit = self.concurrent_requests.acquire().await?;
         match schema_url.scheme() {
-            "http" | "https" => Ok(self
-                .http
-                .get(schema_url.clone())
-                .send()
-                .await?
-                .json()
-                .await?),
-            "file" => Ok(serde_json::from_slice(
-                &self
-                    .env
-                    .read_file(
-                        self.env
-                            .to_file_path_normalized(schema_url)
-                            .ok_or_else(|| anyhow!("invalid file path"))?
-                            .as_ref(),
-                    )
-                    .await?,
-            )?),
+            "http" | "https" => self.cache.fetch_json(&self.http, schema_url).await,
+            "file" => Ok((
+                serde_json::from_slice(
+                    &self
+                        .env
+                        .read_file(
+                            self.env
+                                .to_file_path_normalized(schema_url)
+                                .ok_or_else(|| anyhow!("invalid file path"))?
+                                .as_ref(),
+                        )
+                        .await?,
+                )?,
+                None,
+            )),
             scheme => Err(anyhow!("the scheme `{scheme}` is not supported")),
         }
     }

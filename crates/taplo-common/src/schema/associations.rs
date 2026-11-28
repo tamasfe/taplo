@@ -329,7 +329,7 @@ impl<E: Environment> SchemaAssociations<E> {
             return Ok(serde_json::from_value((*s).clone())?);
         }
 
-        let mut index = match self.fetch_external(index_url).await {
+        let (mut index, etag) = match self.fetch_external(index_url).await {
             Ok(idx) => idx,
             Err(error) => {
                 tracing::warn!(?error, "failed to fetch catalog");
@@ -345,7 +345,11 @@ impl<E: Environment> SchemaAssociations<E> {
         if self.cache.is_cache_path_set() {
             if let Err(error) = self
                 .cache
-                .save(index_url.clone(), Arc::new(serde_json::to_value(&index)?))
+                .save_with_etag(
+                    index_url.clone(),
+                    Arc::new(serde_json::to_value(&index)?),
+                    etag,
+                )
                 .await
             {
                 tracing::warn!(%error, "failed to cache index");
@@ -355,27 +359,30 @@ impl<E: Environment> SchemaAssociations<E> {
         Ok(index)
     }
 
-    async fn fetch_external(&self, index_url: &Url) -> Result<SchemaCatalog, anyhow::Error> {
+    async fn fetch_external(
+        &self,
+        index_url: &Url,
+    ) -> Result<(SchemaCatalog, Option<String>), anyhow::Error> {
         let _permit = self.concurrent_requests.acquire().await?;
         match index_url.scheme() {
-            "http" | "https" => Ok(self
-                .http
-                .get(index_url.clone())
-                .send()
-                .await?
-                .json()
-                .await?),
-            "file" => Ok(serde_json::from_slice(
-                &self
-                    .env
-                    .read_file(
-                        self.env
-                            .to_file_path_normalized(index_url)
-                            .ok_or_else(|| anyhow!("invalid file path"))?
-                            .as_ref(),
-                    )
-                    .await?,
-            )?),
+            "http" | "https" => {
+                let (value, etag) = self.cache.fetch_json(&self.http, index_url).await?;
+                Ok((serde_json::from_value(value)?, etag))
+            }
+            "file" => Ok((
+                serde_json::from_slice(
+                    &self
+                        .env
+                        .read_file(
+                            self.env
+                                .to_file_path_normalized(index_url)
+                                .ok_or_else(|| anyhow!("invalid file path"))?
+                                .as_ref(),
+                        )
+                        .await?,
+                )?,
+                None,
+            )),
             scheme => Err(anyhow!("the scheme `{scheme}` is not supported")),
         }
     }

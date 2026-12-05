@@ -61,6 +61,12 @@ pub(crate) struct TableInner {
     pub(crate) header: bool,
     pub(crate) kind: TableKind,
     pub(crate) entries: Shared<Entries>,
+    /// Set once an implicitly created super-table (one that only exists
+    /// because a sub-table header such as `[a.b]` referenced it) is
+    /// explicitly defined by its own header `[a]`. TOML allows that
+    /// definition exactly once; without this flag a repeated header was
+    /// silently accepted.
+    pub(crate) explicit_header: Shared<bool>,
 }
 
 wrap_node! {

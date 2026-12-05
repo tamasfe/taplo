@@ -57,6 +57,7 @@ impl FromSyntax for Table {
                 header: true,
                 kind: TableKind::Regular,
                 entries: Default::default(),
+                explicit_header: Default::default(),
             }
             .wrap(),
             INLINE_TABLE => {
@@ -66,6 +67,7 @@ impl FromSyntax for Table {
                     syntax: Some(syntax.clone()),
                     kind: TableKind::Inline,
                     entries: Default::default(),
+                    explicit_header: Default::default(),
                 }
                 .wrap();
 
@@ -91,6 +93,7 @@ impl FromSyntax for Table {
                     syntax: Some(syntax),
                     kind: TableKind::Regular,
                     entries: Default::default(),
+                    explicit_header: Default::default(),
                 }
                 .into()
             }
@@ -106,6 +109,7 @@ impl Table {
             header,
             kind: TableKind::Pseudo,
             entries: Default::default(),
+            explicit_header: Default::default(),
         }
         .wrap()
     }
@@ -470,6 +474,7 @@ fn root_from_syntax(syntax: SyntaxElement) -> Table {
                 header: false,
                 kind: TableKind::Regular,
                 entries: Default::default(),
+                explicit_header: Default::default(),
             }
             .into()
         }
@@ -481,6 +486,7 @@ fn root_from_syntax(syntax: SyntaxElement) -> Table {
         header: false,
         kind: TableKind::Regular,
         entries: Default::default(),
+        explicit_header: Default::default(),
     }
     .wrap();
 
@@ -511,13 +517,27 @@ fn root_from_syntax(syntax: SyntaxElement) -> Table {
                                                 .update(|s| s.push(syntax.clone()));
                                         }
 
-                                        if t.inner.kind != TableKind::Pseudo || !t.inner.header {
+                                        if t.inner.kind != TableKind::Pseudo
+                                            || !t.inner.header
+                                            || *t.inner.explicit_header.get()
+                                        {
                                             t.inner.errors.update(|errors| {
                                                 errors.push(Error::ConflictingKeys {
                                                     key: key.clone(),
                                                     other: k.clone(),
                                                 })
                                             });
+                                        } else {
+                                            // A super-table that exists only
+                                            // because a sub-table header
+                                            // created it may be explicitly
+                                            // defined exactly once (TOML
+                                            // forbids defining a table more
+                                            // than once); remember that this
+                                            // header was that definition.
+                                            t.inner
+                                                .explicit_header
+                                                .update(|defined| *defined = true);
                                         }
                                         current_table = t.clone();
                                     }

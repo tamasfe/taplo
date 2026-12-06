@@ -11,7 +11,7 @@ use regex::Regex;
 use semver::Version;
 use serde::{de::Error, Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{borrow::Cow, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 use tap::Tap;
 use taplo::dom::Node;
 use tokio::sync::Semaphore;
@@ -503,8 +503,7 @@ pub struct SchemaStoreSchemaMeta {
     pub versions: IndexMap<String, Url>,
 }
 
-pub const SCHEMA_STORE_CATALOG_SCHEMA_URL: &str =
-    "https://www.schemastore.org/schema-catalog.json";
+pub const SCHEMA_STORE_CATALOG_SCHEMA_URL: &str = "https://www.schemastore.org/schema-catalog.json";
 
 #[derive(Debug, Clone, Copy)]
 pub struct SchemaStoreCatalogSchema;
@@ -514,12 +513,14 @@ impl<'de> Deserialize<'de> for SchemaStoreCatalogSchema {
     where
         D: serde::Deserializer<'de>,
     {
-        let s = Cow::<'static, str>::deserialize(deserializer)?;
+        let schema = Url::deserialize(deserializer)?;
 
-        if s != SCHEMA_STORE_CATALOG_SCHEMA_URL {
-            return Err(Error::custom(format!(
-                "expected $schema to be {SCHEMA_STORE_CATALOG_SCHEMA_URL}"
-            )));
+        if !matches!(schema.scheme(), "http" | "https")
+            || !schema.path().ends_with("/schema-catalog.json")
+        {
+            return Err(Error::custom(
+                "expected $schema to be an HTTP(S) URL ending in /schema-catalog.json",
+            ));
         }
 
         Ok(SchemaStoreCatalogSchema)

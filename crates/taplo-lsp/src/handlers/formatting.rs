@@ -22,6 +22,10 @@ pub(crate) async fn format<E: Environment>(
         }
     };
 
+    if !doc.parse.errors.is_empty() {
+        return Ok(None);
+    }
+
     let doc_path = context
         .env
         .to_file_path_normalized(&p.text_document.uri)

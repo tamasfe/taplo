@@ -18,6 +18,25 @@ fn time_in_arrays() {
 }
 
 #[test]
+fn rejects_appending_to_static_array_in_array_of_tables() {
+    let src = r#"
+[[food]]
+fruits = ["one", "two"]
+
+[[food.fruits]]
+three = "four"
+"#;
+
+    let errors = parse(src)
+        .into_dom()
+        .validate()
+        .expect_err("appending to a static array must fail");
+    assert!(errors
+        .into_iter()
+        .any(|error| matches!(error, crate::dom::Error::ExpectedArrayOfTables { .. })));
+}
+
+#[test]
 fn comments_after_tables() {
     let src = r#"
 [[array]] # foo

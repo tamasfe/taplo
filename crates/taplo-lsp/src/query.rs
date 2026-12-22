@@ -7,7 +7,7 @@ use taplo::{
     },
     rowan::{Direction, TextRange, TextSize},
     syntax::{SyntaxKind::*, SyntaxNode, SyntaxToken},
-    util::join_ranges,
+    util::try_join_ranges,
 };
 
 #[derive(Debug, Default)]
@@ -62,7 +62,7 @@ impl Query {
             syntax,
             dom_node: root
                 .flat_iter()
-                .filter(|(k, n)| full_range(k, n).contains(offset))
+                .filter(|(k, n)| full_range(k, n).is_some_and(|r| r.contains(offset)))
                 .max_by_key(|(k, _)| k.len()),
         })
     }
@@ -453,15 +453,47 @@ pub struct PositionInfo {
     pub dom_node: Option<(Keys, Node)>,
 }
 
-fn full_range(keys: &Keys, node: &Node) -> TextRange {
+fn full_range(keys: &Keys, node: &Node) -> Option<TextRange> {
     let Some(last_key) = keys
         .iter()
         .filter_map(KeyOrIndex::as_key)
         .next_back()
         .map(Key::text_ranges)
     else {
-        return join_ranges(node.text_ranges(true));
+        return try_join_ranges(node.text_ranges(true));
     };
 
-    join_ranges(last_key.chain(node.text_ranges(true)))
+    try_join_ranges(last_key.chain(node.text_ranges(true)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use taplo::parser::parse;
+
+    #[test]
+    fn query_at_incomplete_table_header_has_no_entry_keys() {
+        let source = "#:schema s.json\na = 1 # hello\n[";
+        let root = parse(source).into_dom();
+        let offset = TextSize::from(u32::try_from(source.len()).unwrap());
+        let query = Query::at(&root, offset);
+
+        assert!(!query.in_table_header());
+        assert!(!query.in_table_array_header());
+        assert!(!query.in_entry_value());
+        assert!(!query.empty_line());
+        assert!(query.entry_keys().is_empty());
+        assert!(query.dom_node().is_none());
+    }
+
+    #[test]
+    fn query_in_entry_comment_has_no_dom_node() {
+        let source = "a = 1 # hello";
+        let root = parse(source).into_dom();
+        let offset = TextSize::from(u32::try_from(source.find('#').unwrap() + 1).unwrap());
+        let query = Query::at(&root, offset);
+
+        assert!(query.in_entry_value());
+        assert!(query.dom_node().is_none());
+    }
 }

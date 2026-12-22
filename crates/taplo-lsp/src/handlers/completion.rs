@@ -289,7 +289,9 @@ pub async fn completion<E: Environment>(
     }
 
     if query.in_entry_value() {
-        let (path, _) = query.dom_node().unwrap();
+        let Some((path, _)) = query.dom_node() else {
+            return Ok(None);
+        };
 
         // Pretty much same as the entry on an empty line
         if query.in_inline_table() {
@@ -388,6 +390,9 @@ pub async fn completion<E: Environment>(
     };
 
     let entry_keys = query.entry_keys();
+    if entry_keys.is_empty() {
+        return Ok(None);
+    }
 
     parent_keys = parent_keys.skip_right(entry_keys.len());
 
@@ -421,14 +426,12 @@ pub async fn completion<E: Environment>(
                 kind: Some(CompletionItemKind::VARIABLE),
                 documentation: documentation(&schema),
                 insert_text_format: Some(InsertTextFormat::SNIPPET),
-                text_edit: Some(CompletionTextEdit::Edit(TextEdit {
-                    range: doc
-                        .mapper
-                        .range(entry_keys.all_text_range())
-                        .unwrap()
-                        .into_lsp(),
-                    new_text: new_entry_snippet(&relative_keys, &schema, false),
-                })),
+                text_edit: doc.mapper.range(entry_keys.all_text_range()).map(|range| {
+                    CompletionTextEdit::Edit(TextEdit {
+                        range: range.into_lsp(),
+                        new_text: new_entry_snippet(&relative_keys, &schema, false),
+                    })
+                }),
                 ..Default::default()
             })
             .collect(),

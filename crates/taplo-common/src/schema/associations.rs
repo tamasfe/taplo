@@ -363,7 +363,7 @@ impl<E: Environment> SchemaAssociations<E> {
                 .get(index_url.clone())
                 .send()
                 .await?
-                .error_for_status()?
+                .error_for_status().map_err(|e| e.without_url())?
                 .json()
                 .await?),
             "file" => Ok(serde_json::from_slice(

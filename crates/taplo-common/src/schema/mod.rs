@@ -271,13 +271,19 @@ impl<E: Environment> Schemas<E> {
     async fn fetch_external(&self, schema_url: &Url) -> Result<Value, anyhow::Error> {
         let _permit = self.concurrent_requests.acquire().await?;
         match schema_url.scheme() {
-            "http" | "https" => Ok(self
-                .http
-                .get(schema_url.clone())
-                .send()
-                .await?
-                .json()
-                .await?),
+            "http" | "https" => {
+                let response = self
+                    .http
+                    .get(schema_url.clone())
+                    .send()
+                    .await?
+                    .error_for_status()
+                    .map_err(|e| e.without_url())?;
+                if !response.status().is_success() {
+                    return Err(anyhow!("unexpected HTTP status {}", response.status()));
+                }
+                Ok(response.json().await?)
+            }
             "file" => Ok(serde_json::from_slice(
                 &self
                     .env

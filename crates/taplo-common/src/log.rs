@@ -10,7 +10,14 @@ impl<W: AsyncWrite + Unpin> Write for BlockingWrite<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            futures::executor::block_on(self.0.write(buf))
+            // The subscriber never flushes, and tokio's stderr still writes on
+            // another thread after `write` returned. The last lines would be lost
+            // when the process exits right after logging.
+            futures::executor::block_on(async {
+                let written = self.0.write(buf).await?;
+                self.0.flush().await?;
+                Ok(written)
+            })
         }
 
         // On WASM we cannot do blocking writes without blocking
@@ -99,5 +106,21 @@ pub fn setup_stderr_logging(e: impl Environment, spans: bool, verbose: bool, col
             )
             .try_init()
             .ok();
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::BlockingWrite;
+    use std::io::Write;
+    use tokio::io::BufWriter;
+
+    #[test]
+    fn written_lines_are_flushed() {
+        let mut writer = BlockingWrite(BufWriter::new(Vec::new()));
+
+        writer.write_all(b"a log line\n").unwrap();
+
+        assert_eq!(writer.0.get_ref(), b"a log line\n");
     }
 }

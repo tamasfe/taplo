@@ -572,6 +572,14 @@ impl<'p> Parser<'p> {
                 } else if self.lexer.slice().starts_with('+') {
                     Err(())
                 } else {
+                    // Keys like `1.2-beta` are lexed as a float and the rest,
+                    // so the rest has to be added to the last part.
+                    let remainder = self.lexer.remainder();
+                    let rest_len = remainder
+                        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                        .unwrap_or(remainder.len());
+                    self.lexer.bump(rest_len);
+
                     for (i, s) in self.lexer.slice().split('.').enumerate() {
                         if i != 0 {
                             self.insert_token(PERIOD, ".");

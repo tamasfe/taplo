@@ -56,6 +56,33 @@ cooldowns = {
 }
 
 #[test]
+fn bare_keys_starting_like_floats() {
+    let src = r#"
+1.2-beta = 1
+version.3.10-dev.a = 2
+
+[releases.1.0a]
+1.2020-01-01 = 3
+"#;
+    let p = crate::parser::parse(src);
+    assert!(p.errors.is_empty(), "{:#?}", p.errors);
+
+    let dom = p.into_dom();
+    let value = |path: &[&str]| {
+        path.iter()
+            .fold(dom.clone(), |node, key| node.get(*key))
+            .as_integer()
+            .map(|i| i.value().as_positive())
+    };
+    assert_eq!(value(&["1", "2-beta"]), Some(Some(1)));
+    assert_eq!(value(&["version", "3", "10-dev", "a"]), Some(Some(2)));
+    assert_eq!(
+        value(&["releases", "1", "0a", "1", "2020-01-01"]),
+        Some(Some(3))
+    );
+}
+
+#[test]
 fn get_matches_table_key() {
     let src = r#"
 name1 = "v"

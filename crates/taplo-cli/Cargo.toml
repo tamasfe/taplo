@@ -49,7 +49,7 @@ lsp-async-stub = { version = "0.7.0", path = "../lsp-async-stub", features = ["t
 
 ansi_term     = { version = "0.12" }
 async-ctrlc   = { version = "1.2.0", features = ["stream"], optional = true }
-clap_complete = { version = "4.4.18", optional = true }
+clap_complete = { version = "4.5.14", optional = true }
 prettydiff    = { version = "0.6.1", default-features = false }               # `prettydiff` is also a CLI that pulls in `clap` by default
 
 tokio = { workspace = true, features = ["sync", "fs", "time", "io-std", "rt-multi-thread", "parking_lot"] }

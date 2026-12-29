@@ -1,4 +1,4 @@
-use clap::{crate_version, Args, Parser, Subcommand, ValueEnum};
+use clap::{crate_version, Args, Parser, Subcommand, ValueEnum, ValueHint};
 use std::path::PathBuf;
 #[cfg(feature = "lint")]
 use url::Url;
@@ -110,13 +110,14 @@ pub struct FormatCommand {
     /// Paths or glob patterns to TOML documents.
     ///
     /// If the only argument is "-", the standard input will be used.
+    #[clap(value_hint = ValueHint::FilePath)]
     pub files: Vec<String>,
 
     /// A path to the file that the Taplo CLI will treat like stdin.
     ///
     /// This option does not change the file input source. This option should be used only when the
     /// source input arises from the stdin.
-    #[clap(long)]
+    #[clap(long, value_hint = ValueHint::FilePath)]
     pub stdin_filepath: Option<String>,
 }
 
@@ -178,6 +179,7 @@ pub struct LintCommand {
     /// Paths or glob patterns to TOML documents.
     ///
     /// If the only argument is "-", the standard input will be used.
+    #[clap(value_hint = ValueHint::FilePath)]
     pub files: Vec<String>,
 }
 

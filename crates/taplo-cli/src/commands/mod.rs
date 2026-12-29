@@ -53,3 +53,34 @@ impl<E: Environment> Taplo<E> {
         }
     }
 }
+
+#[cfg(all(test, feature = "completions"))]
+mod tests {
+    use clap::CommandFactory;
+    use clap_complete::{generate, shells::Shell};
+
+    use crate::args::TaploArgs;
+
+    #[test]
+    fn zsh_completions_include_aliases_and_files() {
+        let mut buffer = Vec::new();
+        generate(Shell::Zsh, &mut TaploArgs::command(), "taplo", &mut buffer);
+        let completion = String::from_utf8(buffer).unwrap();
+
+        for alias in ["fmt"] {
+            assert!(
+                completion.contains(&format!("({alias})")),
+                "missing completion case for alias `{alias}`"
+            );
+        }
+        #[cfg(feature = "lint")]
+        for alias in ["check", "validate"] {
+            assert!(
+                completion.contains(&format!("({alias})")),
+                "missing completion case for alias `{alias}`"
+            );
+        }
+        assert!(completion.contains("::files -- Paths or glob patterns to TOML documents:_files"));
+        assert!(completion.contains(":STDIN_FILEPATH:_files"));
+    }
+}

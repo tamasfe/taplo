@@ -201,6 +201,8 @@ struct Context {
     force_multiline: bool,
     errors: Rc<[TextRange]>,
     scopes: Rc<ScopedOptions>,
+    /// Ranges where formatting is disabled by `#:fmt off` comments.
+    disabled: Rc<[TextRange]>,
 }
 
 impl Default for Context {
@@ -210,6 +212,7 @@ impl Default for Context {
             force_multiline: Default::default(),
             errors: Rc::from([]),
             scopes: Default::default(),
+            disabled: Rc::from([]),
         }
     }
 }
@@ -222,6 +225,16 @@ impl Context {
                 opts.update(s.clone());
             }
         }
+    }
+
+    fn disabled_at(&self, range: TextRange) -> bool {
+        for disabled_range in self.disabled.iter().copied() {
+            if disabled_range.contains_range(range) {
+                return true;
+            }
+        }
+
+        false
     }
 
     fn error_at(&self, range: TextRange) -> bool {
@@ -345,8 +358,9 @@ where
     Ok(s)
 }
 
-fn format_impl(node: SyntaxNode, options: Options, context: Context) -> String {
+fn format_impl(node: SyntaxNode, options: Options, mut context: Context) -> String {
     assert!(node.kind() == ROOT);
+    context.disabled = disabled_ranges(&node).into();
     let mut formatted = format_root(node, &options, &context);
 
     if formatted.ends_with("\r\n") {
@@ -360,6 +374,72 @@ fn format_impl(node: SyntaxNode, options: Options, context: Context) -> String {
     }
 
     formatted
+}
+
+/// A formatting control directive in a comment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FmtDirective {
+    /// `#:fmt off`: disable formatting until `#:fmt on`.
+    Off,
+    /// `#:fmt on`: re-enable formatting.
+    On,
+    /// `#:fmt skip`: don't format the next entry or table header.
+    Skip,
+}
+
+/// Parses a `#:fmt off` / `#:fmt on` / `#:fmt skip` directive from a comment.
+///
+/// The syntax matches the existing `#:` directives (e.g. `#:schema`),
+/// anything after the value is ignored (`#:fmt off - reason`).
+fn format_directive(comment: &str) -> Option<FmtDirective> {
+    let mut parts = comment.strip_prefix("#:")?.split_whitespace();
+
+    if parts.next()? != "fmt" {
+        return None;
+    }
+
+    match parts.next()? {
+        "off" => Some(FmtDirective::Off),
+        "on" => Some(FmtDirective::On),
+        "skip" => Some(FmtDirective::Skip),
+        _ => None,
+    }
+}
+
+/// Collects the ranges where formatting is disabled by
+/// `#:fmt off` ... `#:fmt on` top-level comments.
+///
+/// Each range spans from the `#:fmt off` comment to the matching
+/// `#:fmt on` comment (inclusive), or to the end of the document
+/// if there is no matching `#:fmt on`.
+// shortcut: only top-level comments are directives, comments inside values are ignored
+fn disabled_ranges(node: &SyntaxNode) -> Vec<TextRange> {
+    let mut ranges = Vec::new();
+    let mut start = None;
+
+    for c in node.children_with_tokens() {
+        if let Some(token) = c.into_token() {
+            if token.kind() == COMMENT {
+                match format_directive(token.text()) {
+                    Some(FmtDirective::Off) if start.is_none() => {
+                        start = Some(token.text_range().start())
+                    }
+                    Some(FmtDirective::On) => {
+                        if let Some(start) = start.take() {
+                            ranges.push(TextRange::new(start, token.text_range().end()));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    if let Some(start) = start.take() {
+        ranges.push(TextRange::new(start, node.text_range().end()));
+    }
+
+    ranges
 }
 
 struct FormattedEntry {
@@ -466,13 +546,66 @@ fn format_root(node: SyntaxNode, options: &Options, context: &Context) -> String
     let mut dangling_newline_count = 0;
     let mut scoped_options = options.clone();
 
+    // Set by a `#:fmt skip` comment, consumed by the next entry or table header.
+    let mut skip_next = false;
+
     for c in node.children_with_tokens() {
+        // Consume `#:fmt skip` even if the item ends up taking
+        // the error or verbatim path below.
+        let skip_item = skip_next && c.as_node().is_some();
+        if skip_item {
+            skip_next = false;
+        }
+
         if context.error_at(c.text_range()) {
             formatted += &c.to_string();
             continue;
         }
 
         let c_range = c.text_range();
+
+        if skip_item || context.disabled_at(c_range) {
+            // Flush deferred entries and comments, then emit the source verbatim.
+            let had_entries =
+                add_entries(&mut entry_group, &mut formatted, &scoped_options, &context);
+            let had_comments = add_comments(
+                &mut comment_group,
+                &mut formatted,
+                &context,
+                &scoped_options,
+            );
+            if had_entries || had_comments {
+                formatted += scoped_options.newline();
+            }
+
+            // Table headers are emitted verbatim, but they still affect the
+            // indentation of everything after them, so keep that state in sync.
+            if let Some(node) = c.as_node() {
+                if matches!(node.kind(), TABLE_HEADER | TABLE_ARRAY_HEADER) {
+                    scoped_options = options.clone();
+                    context.update_options(&mut scoped_options, c_range);
+
+                    if scoped_options.indent_entries && context.indent_level == 0 {
+                        context.indent_level = 1;
+                    }
+
+                    if let Some(key) = node.first_child().map(Into::into).map(Keys::from_syntax) {
+                        if scoped_options.indent_tables {
+                            context.indent_level = table_indent_level(
+                                &table_key_indent_history,
+                                &key,
+                                if scoped_options.indent_entries { 1 } else { 0 },
+                            );
+                        }
+                        table_key_indent_history.push((key.clone(), context.indent_level));
+                    }
+                }
+            }
+
+            formatted += &c.to_string();
+            skip_newlines = 0;
+            continue;
+        }
 
         match c {
             NodeOrToken::Node(node) => match node.kind() {
@@ -583,6 +716,9 @@ fn format_root(node: SyntaxNode, options: &Options, context: &Context) -> String
                     if add_entries(&mut entry_group, &mut formatted, &scoped_options, &context) {
                         formatted += scoped_options.newline();
                         skip_newlines = 0;
+                    }
+                    if format_directive(token.text()) == Some(FmtDirective::Skip) {
+                        skip_next = true;
                     }
                     comment_group.push(token.text().to_string());
                     skip_newlines += 1;

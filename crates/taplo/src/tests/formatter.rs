@@ -1203,3 +1203,412 @@ sort_me_not = ["3", "2", "1"]
 
     assert_format!(expected, &formatted);
 }
+
+#[test]
+fn fmt_off_on_region() {
+    let src = r#"a   =   1
+
+#:fmt off
+b   =    2
+weird    =     "kept"
+#:fmt on
+
+c   =   3
+"#;
+
+    let expected = r#"a = 1
+
+#:fmt off
+b   =    2
+weird    =     "kept"
+#:fmt on
+
+c = 3
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_off_until_eof() {
+    let src = r#"a   =   1
+#:fmt off
+b   =    2
+c      = 3
+"#;
+
+    let expected = r#"a = 1
+#:fmt off
+b   =    2
+c      = 3
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_off_on_table() {
+    let src = r#"#:fmt off
+[table]
+a=1
+#:fmt on
+[other]
+b=2
+"#;
+
+    let expected = r#"#:fmt off
+[table]
+a=1
+#:fmt on
+[other]
+b = 2
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_off_unmatched_on() {
+    let src = r#"a   =   1
+#:fmt on
+b   =   2
+"#;
+
+    let expected = r#"a = 1
+#:fmt on
+b = 2
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_off_directive_whitespace_variants() {
+    let src = r#"a   =   1
+#: fmt off
+b   =   2
+#:  fmt   on
+c   =   3
+"#;
+
+    let expected = r#"a = 1
+#: fmt off
+b   =   2
+#:  fmt   on
+c = 3
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_off_directive_with_trailing_text() {
+    // Trailing explanations after the directive are allowed.
+    let src = r#"a   =   1
+#:fmt off because reasons
+b   =   2
+"#;
+
+    let expected = r#"a = 1
+#:fmt off because reasons
+b   =   2
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_off_directive_word_boundary() {
+    // `#:fmt offline` is not a directive.
+    let src = r#"a   =   1
+#:fmt offline stuff
+b   =   2
+"#;
+
+    let expected = r#"a = 1
+#:fmt offline stuff
+b = 2
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_off_multiple_regions() {
+    let src = r#"a   =   1
+#:fmt off
+b   =   2
+#:fmt on
+c   =   3
+#:fmt off
+d   =   4
+#:fmt on
+e   =   5
+"#;
+
+    let expected = r#"a = 1
+#:fmt off
+b   =   2
+#:fmt on
+c = 3
+#:fmt off
+d   =   4
+#:fmt on
+e = 5
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_off_at_start_of_file() {
+    let src = r#"#:fmt off
+a   =   1
+#:fmt on
+b   =   2
+"#;
+
+    let expected = r#"#:fmt off
+a   =   1
+#:fmt on
+b = 2
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_off_preserves_blank_lines() {
+    let src = "a   =   1\n#:fmt off\n\n\n\n\nb   =   2\n#:fmt on\nc   =   3\n";
+
+    let expected = "a = 1\n#:fmt off\n\n\n\n\nb   =   2\n#:fmt on\nc = 3\n";
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_off_ignores_reorder_and_align() {
+    let src = r#"z   =   1
+#:fmt off
+z      = 2
+a      = 3 # keep
+#:fmt on
+b   =   4
+a   =   5
+"#;
+
+    let expected = r#"z = 1
+#:fmt off
+z      = 2
+a      = 3 # keep
+#:fmt on
+a = 5
+b = 4
+"#;
+
+    let opt = Options {
+        reorder_keys: true,
+        align_entries: true,
+        ..Default::default()
+    };
+
+    assert_format!(expected, &crate::formatter::format(src, opt.clone()));
+}
+
+#[test]
+fn fmt_off_nested_off_is_ignored() {
+    let src = r#"#:fmt off
+a   =   1
+#:fmt off
+b   =   2
+#:fmt on
+c   =   3
+"#;
+
+    let expected = r#"#:fmt off
+a   =   1
+#:fmt off
+b   =   2
+#:fmt on
+c = 3
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_off_with_indent_tables() {
+    let src = r#"#:fmt off
+[table]
+a=1
+#:fmt on
+[other]
+b=2
+"#;
+
+    let expected = r#"#:fmt off
+[table]
+a=1
+#:fmt on
+[other]
+  b = 2
+"#;
+
+    let opt = Options {
+        indent_entries: true,
+        ..Default::default()
+    };
+
+    assert_format!(expected, &crate::formatter::format(src, opt.clone()));
+}
+
+#[test]
+fn fmt_skip_entry() {
+    let src = r#"a   =   1
+#:fmt skip
+b   =    2
+c   =   3
+"#;
+
+    let expected = r#"a = 1
+#:fmt skip
+b   =    2
+c = 3
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_skip_table_header() {
+    // Only the header is skipped, entries under it are still formatted.
+    let src = r#"#:fmt skip
+[table]
+a=1
+"#;
+
+    let expected = r#"#:fmt skip
+[table]
+a = 1
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_skip_with_trailing_text() {
+    let src = r#"#:fmt skip - keep alignment
+a      =   1
+b   =   2
+"#;
+
+    let expected = r#"#:fmt skip - keep alignment
+a      =   1
+b = 2
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_skip_keeps_trailing_comment_verbatim() {
+    let src = r#"#:fmt skip
+a   =   1    # aligned
+b   =   2
+"#;
+
+    let expected = r#"#:fmt skip
+a   =   1    # aligned
+b = 2
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_skip_survives_intervening_comment() {
+    let src = r#"#:fmt skip
+# another comment
+a   =   1
+b   =   2
+"#;
+
+    let expected = r#"#:fmt skip
+# another comment
+a   =   1
+b = 2
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_skip_at_eof() {
+    let src = r#"a   =   1
+#:fmt skip
+"#;
+
+    let expected = r#"a = 1
+#:fmt skip
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_skip_inside_fmt_off_region_is_ignored() {
+    let src = r#"#:fmt off
+#:fmt skip
+a   =   1
+#:fmt on
+b   =   2
+"#;
+
+    let expected = r#"#:fmt off
+#:fmt skip
+a   =   1
+#:fmt on
+b = 2
+"#;
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_skip_before_syntax_error_does_not_leak() {
+    // The broken entry consumes the skip, the next entry is still formatted.
+    let src = "#:fmt skip\na = \"unterminated\nb   =   1\n";
+
+    let expected = "a = \"unterminated\n#:fmt skip\nb = 1\n";
+
+    assert_format!(expected, &crate::formatter::format(src, Options::default()));
+}
+
+#[test]
+fn fmt_off_region_header_keeps_indent_state() {
+    // Entries after the region still belong to the table inside it.
+    let src = "#:fmt off\n[table]\na=1\n#:fmt on\nb=2\n";
+
+    let expected = "#:fmt off\n[table]\na=1\n#:fmt on\n  b = 2\n";
+
+    let opt = Options {
+        indent_entries: true,
+        ..Default::default()
+    };
+
+    assert_format!(expected, &crate::formatter::format(src, opt.clone()));
+}
+
+#[test]
+fn fmt_skip_header_keeps_indent_state() {
+    let src = "#:fmt skip\n[table]\na=1\n";
+
+    let expected = "#:fmt skip\n[table]\n  a = 1\n";
+
+    let opt = Options {
+        indent_entries: true,
+        ..Default::default()
+    };
+
+    assert_format!(expected, &crate::formatter::format(src, opt.clone()));
+}

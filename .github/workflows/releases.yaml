@@ -433,6 +433,8 @@ jobs:
       - name: Extension NPM Install
         run: yarn
         working-directory: editors/vscode
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
       - name: Install vsce
         run: npm install -g @vscode/vsce
       - name: Package Extension

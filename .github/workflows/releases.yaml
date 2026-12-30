@@ -457,7 +457,8 @@ jobs:
     name: Build python wheels
     if: startsWith(github.ref, 'refs/tags/release-taplo-cli-0') || contains(fromJSON('["workflow_dispatch", "pull_request"]'), github.event_name)
     needs: ["wait_for_ci"]
-    runs-on: ${{ matrix.os }}-latest
+    # x86 can use ubuntu-latest again once https://github.com/actions/runner-images/issues/14790 is fixed
+    runs-on: ${{ matrix.os == 'ubuntu' && matrix.arch == 'x86' && 'ubuntu-24.04' || format('{0}-latest', matrix.os) }}
     strategy:
       fail-fast: false
       matrix:
